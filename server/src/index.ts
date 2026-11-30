@@ -189,6 +189,19 @@ async function main() {
       res.json({ ok: true });
     });
 
+    app.post('/api/auth/logout', (req, res) => {
+      const expectedOrigin = `${req.protocol}://${req.get('host')}`;
+      if (!isSameOrigin(req.get('origin'), expectedOrigin)) {
+        res.status(403).json({ error: 'same-origin logout required' });
+        return;
+      }
+      res.clearCookie(AUTH_COOKIE, {
+        httpOnly: true, sameSite: 'strict', secure: !!config.server.tls
+      });
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ ok: true });
+    });
+
     // Soft (migration) mode: keyless requests pass but are recorded; see
     // GET /api/auth/keyless for which clients still need the key.
     const authSince = new Date().toISOString();
