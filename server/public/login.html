@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Cache-Control" content="no-store">
+  <title>Cowork · Sign in</title>
+  <style>
+    :root { color-scheme: dark; font-family: Inter, system-ui, sans-serif; background: #101114; color: #f3f4f6; }
+    * { box-sizing: border-box; }
+    body { min-height: 100vh; margin: 0; display: grid; place-items: center; padding: 24px; }
+    main { width: min(100%, 390px); padding: 28px; border: 1px solid #30333b; border-radius: 16px; background: #191b21; }
+    h1 { margin: 0 0 8px; font-size: 24px; } p { color: #a7abb5; line-height: 1.5; }
+    label { display: block; margin: 22px 0 8px; font-size: 14px; }
+    input { width: 100%; padding: 12px; border: 1px solid #444956; border-radius: 8px; background: #101114; color: inherit; font: inherit; }
+    button { width: 100%; margin-top: 16px; padding: 12px; border: 0; border-radius: 8px; background: #6d7cff; color: white; font: inherit; font-weight: 600; cursor: pointer; }
+    button:disabled { opacity: .6; cursor: wait; } #error { min-height: 1.5em; color: #ff8c8c; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Cowork</h1>
+    <p>Sign in with the server API key. The key is exchanged over a same-origin POST and is not stored in the browser's URL or local storage.</p>
+    <form id="login">
+      <label for="key">Server API key</label>
+      <input id="key" name="key" type="password" autocomplete="current-password" required autofocus>
+      <button id="submit" type="submit">Sign in</button>
+      <p id="error" role="alert"></p>
+    </form>
+  </main>
+  <script>
+    const form = document.getElementById('login');
+    const keyInput = document.getElementById('key');
+    const button = document.getElementById('submit');
+    const error = document.getElementById('error');
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      error.textContent = '';
+      button.disabled = true;
+      try {
+        const response = await fetch('/api/auth/session', {
+          method: 'POST',
+          credentials: 'same-origin',
+          cache: 'no-store',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ apiKey: keyInput.value })
+        });
+        if (!response.ok) throw new Error(response.status === 401 ? 'Invalid API key.' : 'Sign-in failed. Check the server and try again.');
+        keyInput.value = '';
+        location.replace('/');
+      } catch (e) {
+        error.textContent = e.message || 'Sign-in failed.';
+        button.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>
