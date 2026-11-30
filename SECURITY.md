@@ -31,3 +31,21 @@ To report a potential security vulnerability privately:
 - **API Authentication:** Set `COWORK_API_KEY` in production/container deployments. If unset in the Docker image, a random bearer token is generated on first boot and written to `/data/api-key`.
 - **Network Exposure:** Cowork binds locally by default (`http://localhost:6868`). When exposing the hub to remote workers over LAN or Tailscale, terminate TLS via Tailscale Serve or a reverse proxy and never expose an unauthenticated port to the public internet.
 - **Credentials & Runtime State:** Never commit `.env`, `~/.cowork/`, or local OAuth tokens. Runtime state (`inbox/`, `artifacts/`, `goals/`) is gitignored by default.
+
+
+## Cowork browser dashboard authentication
+
+For network-bound deployments, open `/login.html` and enter the server API key.
+The dashboard exchanges the key through a same-origin `POST /api/auth/session`
+request body. The server issues a 12-hour HttpOnly, SameSite=Strict cookie
+(and Secure when TLS is enabled). The browser login no longer accepts API keys
+in query strings. API clients and remote workers should continue to use
+`Authorization: Bearer <key>` over HTTPS.
+
+Cookie-authenticated state-changing requests require an exact same-origin
+`Origin` header. The dashboard key is not stored in localStorage or sessionStorage.
+Use `POST /api/auth/logout` to clear the browser session.
+
+This change does not yet introduce per-worker credentials: remote agents still
+share the server API key. Treat that key as a high-privilege server credential,
+keep it out of source control and logs, and rotate it manually if compromised.
