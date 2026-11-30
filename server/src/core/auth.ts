@@ -67,6 +67,20 @@ export function keyMatches(provided: unknown, key: string): boolean {
   return crypto.timingSafeEqual(a, b);
 }
 
+/** Validate a browser Origin against the request origin before accepting cookie-authenticated writes. */
+export function isSameOrigin(origin: unknown, expectedOrigin: string): boolean {
+  if (typeof origin !== 'string' || !origin) return false;
+  try {
+    const actual = new URL(origin);
+    const expected = new URL(expectedOrigin);
+    return (actual.protocol === 'http:' || actual.protocol === 'https:') &&
+      actual.origin === expected.origin &&
+      actual.pathname === '/' && !actual.search && !actual.hash;
+  } catch {
+    return false;
+  }
+}
+
 export function readCookie(header: string | undefined, name: string): string | undefined {
   if (!header) return undefined;
   for (const part of header.split(';')) {
