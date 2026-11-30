@@ -39,7 +39,7 @@ import { OUTPUTS_SUBDIR } from './core/artifact-lint.js';
 import { sharedIntegrations, defaultAuditTargets, defaultWrapAgent } from './core/integrations.js';
 import { IntegrationJobs, DEFAULT_ADVISE_CHAIN } from './core/integration-jobs.js';
 import { auditPath, mergeReports } from './core/skill-auditor.js';
-import { AUTH_COOKIE, KeylessLog, keyMatches, readCookie, resolveApiKey } from './core/auth.js';
+import { AUTH_COOKIE, isSameOrigin, KeylessLog, keyMatches, readCookie, resolveApiKey } from './core/auth.js';
 import { ClientGuard } from './core/client-guard.js';
 
 /**
@@ -157,7 +157,8 @@ async function main() {
   // non-loopback address: with no server.apiKey a key is generated once and
   // saved beside the config (see core/auth.ts). Accepts "Authorization: Bearer
   // <key>", "X-API-Key: <key>", "?apiKey=<key>" (browser EventSource can't set
-  // headers) or the dashboard cookie set by opening /?apiKey=<key> once.
+  // headers) or a short-lived HttpOnly cookie issued by POST /api/auth/session.
+  // Browser login keys are never accepted in query strings.
   const auth = resolveApiKey({
     apiKey: config.server.apiKey,
     host: config.server.host,
@@ -167,6 +168,41 @@ async function main() {
   config.server.apiKey = auth.key;
   if (auth.key) {
     const apiKey = auth.key;
+
+    // Browser login exchanges the key in a POST body for a short-lived HttpOnly cookie.
+    // The key is never accepted in a URL, so it cannot leak through browser history,
+    // referrer headers, reverse-proxy access logs, or copied links.
+    app.post('/api/auth/session', (req, res) => {
+      const expectedOrigin = `${req.protocol}://${req.get('host')}`;
+      if (!isSameOrigin(req.get('origin'), expectedOrigin)) {
+        res.status(403).json({ error: 'same-origin login required' });
+        return;
+      }
+      if (!keyMatches(req.body?.apiKey, apiKey)) {
+        res.status(401).json({ error: 'unauthorized' });
+        return;
+      }
+      res.cookie(AUTH_COOKIE, apiKey, {
+        httpOnly: true, sameSite: 'strict', secure: !!config.server.tls,
+        maxAge: 12 * 60 * 60 * 1000
+      });
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ ok: true });
+    });
+
+    app.post('/api/auth/logout', (req, res) => {
+      const expectedOrigin = `${req.protocol}://${req.get('host')}`;
+      if (!isSameOrigin(req.get('origin'), expectedOrigin)) {
+        res.status(403).json({ error: 'same-origin logout required' });
+        return;
+      }
+      res.clearCookie(AUTH_COOKIE, {
+        httpOnly: true, sameSite: 'strict', secure: !!config.server.tls
+      });
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ ok: true });
+    });
+
     // Soft (migration) mode: keyless requests pass but are recorded; see
     // GET /api/auth/keyless for which clients still need the key.
     const authSince = new Date().toISOString();
@@ -176,8 +212,17 @@ async function main() {
     const requireKey = (req: express.Request, res: express.Response, next: express.NextFunction) => {
       const header = req.headers.authorization;
       const bearer = header?.startsWith('Bearer ') ? header.slice(7) : undefined;
-      const provided = bearer || (req.headers['x-api-key'] as string) || (req.query.apiKey as string)
-        || readCookie(req.headers.cookie, AUTH_COOKIE);
+      const headerKey = req.headers['x-api-key'] as string | undefined;
+      const cookieKey = readCookie(req.headers.cookie, AUTH_COOKIE);
+      const provided = bearer || headerKey || cookieKey;
+
+      // SameSite cookies are defense-in-depth, not the whole CSRF policy.
+      // For browser writes authenticated by the cookie, require an exact Origin.
+      if (!bearer && !headerKey && cookieKey && !['GET', 'HEAD', 'OPTIONS'].includes(req.method) &&
+          !isSameOrigin(req.get('origin'), `${req.protocol}://${req.get('host')}`)) {
+        res.status(403).json({ error: 'same-origin request required' });
+        return;
+      }
       if (keyless && !provided) {
         keyless.record(req.ip || req.socket.remoteAddress || '?', String(req.headers['user-agent'] || ''),
           req.originalUrl.split('?')[0]);
@@ -202,24 +247,13 @@ async function main() {
         res.json({ mode: 'soft', since: authSince, callers: keyless.list() });
       });
     }
-    // Dashboard login: /?apiKey=<key> stores the key in a same-site cookie and
-    // redirects to the clean URL, so every same-origin fetch, EventSource and
-    // download link carries it without the page handling the key.
-    app.get('/', (req, res, next) => {
-      if (typeof req.query.apiKey !== 'string') return next();
-      if (!keyMatches(req.query.apiKey, apiKey)) { res.status(401).send('unauthorized'); return; }
-      res.cookie(AUTH_COOKIE, req.query.apiKey, {
-        httpOnly: true, sameSite: 'strict', secure: !!config.server.tls, maxAge: 365 * 24 * 3600 * 1000
-      });
-      res.redirect('/');
-    });
     if (auth.source === 'generated') {
       console.log('='.repeat(72));
       console.log(` No server.apiKey set and host ${config.server.host} is not loopback.`);
       console.log(` Generated an API key (saved to ${auth.file}, shown only this once):`);
       console.log(`\n   ${apiKey}\n`);
       console.log(' Clients: "Authorization: Bearer <key>" (or COWORK_API_KEY for the agent client).');
-      console.log(' Dashboard: open /?apiKey=<key> once.');
+      console.log(' Dashboard: open /login.html and enter the API key.');
       console.log('='.repeat(72));
     } else if (auth.soft) {
       console.warn('API key auth: SOFT (migration) mode: a valid key is accepted, keyless requests still pass ' +
