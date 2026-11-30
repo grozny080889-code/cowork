@@ -157,7 +157,8 @@ async function main() {
   // non-loopback address: with no server.apiKey a key is generated once and
   // saved beside the config (see core/auth.ts). Accepts "Authorization: Bearer
   // <key>", "X-API-Key: <key>", "?apiKey=<key>" (browser EventSource can't set
-  // headers) or the dashboard cookie set by opening /?apiKey=<key> once.
+  // headers) or a short-lived HttpOnly cookie issued by POST /api/auth/session.
+  // Browser login keys are never accepted in query strings.
   const auth = resolveApiKey({
     apiKey: config.server.apiKey,
     host: config.server.host,
