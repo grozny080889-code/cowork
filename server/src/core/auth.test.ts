@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { KeylessLog, isLoopbackHost, keyMatches, readCookie, resolveApiKey } from './auth.js';
+import { isSameOrigin, KeylessLog, isLoopbackHost, keyMatches, readCookie, resolveApiKey } from './auth.js';
 
 const tmpKeyFile = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'cowork-auth-')), 'api-key');
 
@@ -42,6 +42,15 @@ test('keyMatches', () => {
   assert.equal(keyMatches('s', 'secret'), false);
   assert.equal(keyMatches(undefined, 'secret'), false);
   assert.equal(keyMatches(['secret'], 'secret'), false);
+});
+
+test('isSameOrigin accepts only the exact request origin', () => {
+  assert.equal(isSameOrigin('https://cowork.example:6868', 'https://cowork.example:6868'), true);
+  assert.equal(isSameOrigin('https://cowork.example', 'https://cowork.example:6868'), false);
+  assert.equal(isSameOrigin('https://evil.example', 'https://cowork.example'), false);
+  assert.equal(isSameOrigin('null', 'https://cowork.example'), false);
+  assert.equal(isSameOrigin(undefined, 'https://cowork.example'), false);
+  assert.equal(isSameOrigin('https://cowork.example/path', 'https://cowork.example'), false);
 });
 
 test('readCookie', () => {
